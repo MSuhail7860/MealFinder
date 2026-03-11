@@ -20,18 +20,16 @@ import {
 const API_BASE_URL = 'https://www.themealdb.com/api/json/v1/1';
 const DEFAULT_QUERY = 'chicken';
 
+// Helper to extract ingredients and measures into a clean list
 const parseIngredients = (meal) => {
   const ingredients = [];
-
   for (let index = 1; index <= 20; index += 1) {
     const ingredient = meal[`strIngredient${index}`]?.trim();
     const measure = meal[`strMeasure${index}`]?.trim();
-
     if (ingredient) {
       ingredients.push(measure ? `${measure} ${ingredient}` : ingredient);
     }
   }
-
   return ingredients;
 };
 
@@ -39,49 +37,42 @@ const RecipeCard = ({ meal, onSelect }) => (
   <TouchableOpacity
     style={styles.card}
     onPress={() => onSelect(meal)}
-    accessibilityRole="button"
-    accessibilityLabel={`View details for ${meal.strMeal}`}
+    activeOpacity={0.7}
   >
     <Image source={{ uri: meal.strMealThumb }} style={styles.thumbnail} />
     <View style={styles.cardTextContainer}>
-      <Text style={styles.recipeTitle}>{meal.strMeal}</Text>
-      <Text style={styles.recipeMeta}>{meal.strArea || 'Unknown area'}</Text>
-      <Text style={styles.recipeMeta}>{meal.strCategory || 'Unknown category'}</Text>
+      <Text style={styles.recipeTitle} numberOfLines={1}>{meal.strMeal}</Text>
+      <Text style={styles.recipeMeta}>{meal.strArea || 'International'}</Text>
+      <View style={styles.categoryBadge}>
+        <Text style={styles.categoryText}>{meal.strCategory}</Text>
+      </View>
     </View>
   </TouchableOpacity>
 );
 
 const DetailsModal = ({ meal, onClose }) => {
   const openYoutube = useCallback(async () => {
-    if (!meal?.strYoutube) {
-      return;
-    }
-
+    if (!meal?.strYoutube) return;
     const canOpen = await Linking.canOpenURL(meal.strYoutube);
-
-    if (canOpen) {
-      Linking.openURL(meal.strYoutube);
-    }
+    if (canOpen) Linking.openURL(meal.strYoutube);
   }, [meal]);
 
-  if (!meal) {
-    return null;
-  }
-
+  if (!meal) return null;
   const ingredients = parseIngredients(meal);
 
   return (
     <Modal animationType="slide" transparent visible onRequestClose={onClose}>
-      <Pressable style={styles.modalOverlay} onPress={onClose}>
-        <Pressable style={styles.detailsContainer} onPress={(event) => event.stopPropagation()}>
+      <View style={styles.modalOverlay}>
+        <View style={styles.detailsContainer}>
           <ScrollView showsVerticalScrollIndicator={false}>
             <Image source={{ uri: meal.strMealThumb }} style={styles.detailsImage} />
             <Text style={styles.detailsHeading}>{meal.strMeal}</Text>
 
             <Text style={styles.detailsSubheading}>Ingredients</Text>
-            {ingredients.map((ingredient) => (
-              <Text key={ingredient} style={styles.detailsText}>
-                • {ingredient}
+            {ingredients.map((item, index) => (
+              // FIX: Using index + item ensures unique keys even with duplicate ingredients
+              <Text key={`${item}-${index}`} style={styles.detailsText}>
+                • {item}
               </Text>
             ))}
 
@@ -89,8 +80,8 @@ const DetailsModal = ({ meal, onClose }) => {
             <Text style={styles.detailsText}>{meal.strInstructions}</Text>
 
             {meal.strYoutube ? (
-              <TouchableOpacity onPress={openYoutube} style={styles.videoLink}>
-                <Text style={styles.videoLinkText}>Watch on YouTube</Text>
+              <TouchableOpacity onPress={openYoutube} style={styles.videoButton}>
+                <Text style={styles.videoButtonText}>Watch on YouTube</Text>
               </TouchableOpacity>
             ) : null}
           </ScrollView>
@@ -98,8 +89,8 @@ const DetailsModal = ({ meal, onClose }) => {
           <TouchableOpacity style={styles.closeButton} onPress={onClose}>
             <Text style={styles.closeButtonText}>Close</Text>
           </TouchableOpacity>
-        </Pressable>
-      </Pressable>
+        </View>
+      </View>
     </Modal>
   );
 };
@@ -115,45 +106,31 @@ export default function App() {
 
   const fetchRecipes = useCallback(async (searchTerm, refresh = false) => {
     const trimmedTerm = searchTerm.trim();
-
     if (!trimmedTerm) {
-      setRecipes([]);
-      setSelectedMeal(null);
-      setError('Please enter a recipe keyword.');
+      setError('Please enter a keyword.');
       return;
     }
 
-    if (refresh) {
-      setIsRefreshing(true);
-    } else {
-      setIsLoading(true);
-    }
-
+    refresh ? setIsRefreshing(true) : setIsLoading(true);
     setError('');
 
     try {
       const response = await fetch(
-        `${API_BASE_URL}/search.php?s=${encodeURIComponent(trimmedTerm)}`,
+        `${API_BASE_URL}/search.php?s=${encodeURIComponent(trimmedTerm)}`
       );
-
-      if (!response.ok) {
-        throw new Error('Failed to load recipes from TheMealDB API.');
-      }
-
       const data = await response.json();
-      const meals = data.meals ?? [];
-
-      if (!meals.length) {
-        setError(`No recipes found for "${trimmedTerm}".`);
+      
+      // Safety check: API returns null if nothing is found
+      const meals = data.meals || [];
+      if (meals.length === 0) {
+        setError(`No results for "${trimmedTerm}"`);
       }
-
+      
       setRecipes(meals);
-      setSelectedMeal(null);
       setLastSearch(trimmedTerm);
-    } catch (fetchError) {
-      setError(fetchError.message);
-      setRecipes([]);
-      setSelectedMeal(null);
+    } catch (err) {
+      console.error('Error fetching recipes:', err);
+      setError(err instanceof Error ? err.message : 'Check your internet connection.');
     } finally {
       setIsLoading(false);
       setIsRefreshing(false);
@@ -163,21 +140,16 @@ export default function App() {
   const fetchRandomRecipe = useCallback(async () => {
     setIsLoading(true);
     setError('');
-
     try {
       const response = await fetch(`${API_BASE_URL}/random.php`);
-
-      if (!response.ok) {
-        throw new Error('Failed to load a random recipe.');
-      }
-
       const data = await response.json();
-      const meals = data.meals ?? [];
+      const meals = data.meals || [];
       setRecipes(meals);
-      setSelectedMeal(meals[0] ?? null);
+      setSelectedMeal(meals[0] || null);
       setLastSearch('random');
-    } catch (fetchError) {
-      setError(fetchError.message);
+    } catch (err) {
+      console.error('Error fetching random recipe:', err);
+      setError(err instanceof Error ? err.message : 'Failed to fetch random recipe.');
     } finally {
       setIsLoading(false);
     }
@@ -187,65 +159,48 @@ export default function App() {
     fetchRecipes(DEFAULT_QUERY);
   }, [fetchRecipes]);
 
-  const listEmptyMessage = useMemo(() => {
-    if (isLoading || isRefreshing) {
-      return '';
-    }
-
-    return error || 'No recipes found. Try another search term.';
-  }, [error, isLoading, isRefreshing]);
-
-  const onRefresh = useCallback(() => {
-    if (lastSearch === 'random') {
-      fetchRandomRecipe();
-      return;
-    }
-
-    fetchRecipes(lastSearch, true);
-  }, [fetchRandomRecipe, fetchRecipes, lastSearch]);
+  const onRefresh = () => {
+    lastSearch === 'random' ? fetchRandomRecipe() : fetchRecipes(lastSearch, true);
+  };
 
   return (
     <SafeAreaView style={styles.container}>
       <StatusBar barStyle="dark-content" />
-      <Text style={styles.heading}>Meal Finder</Text>
-      <Text style={styles.subheading}>Search TheMealDB for recipe inspiration</Text>
+      <View style={styles.header}>
+        <Text style={styles.heading}>Meal Finder</Text>
+        <Text style={styles.subheading}>Find your next favorite recipe</Text>
+      </View>
 
       <View style={styles.searchRow}>
         <TextInput
           style={styles.input}
-          placeholder="Search by meal name"
+          placeholder="Search recipes..."
           value={query}
           onChangeText={setQuery}
-          autoCapitalize="none"
-          autoCorrect={false}
-          returnKeyType="search"
           onSubmitEditing={() => fetchRecipes(query)}
         />
         <TouchableOpacity style={styles.searchButton} onPress={() => fetchRecipes(query)}>
-          <Text style={styles.searchButtonText}>Find</Text>
+          <Text style={styles.searchButtonText}>Search</Text>
         </TouchableOpacity>
       </View>
 
-      <View style={styles.actionsRow}>
-        <TouchableOpacity style={styles.secondaryButton} onPress={fetchRandomRecipe}>
-          <Text style={styles.secondaryButtonText}>Surprise me</Text>
-        </TouchableOpacity>
-        {!!error && (
-          <TouchableOpacity style={styles.secondaryButton} onPress={() => fetchRecipes(query || DEFAULT_QUERY)}>
-            <Text style={styles.secondaryButtonText}>Retry</Text>
-          </TouchableOpacity>
-        )}
-      </View>
+      <TouchableOpacity style={styles.randomButton} onPress={fetchRandomRecipe}>
+        <Text style={styles.randomButtonText}>🎲 Surprise Me</Text>
+      </TouchableOpacity>
 
-      {isLoading ? <ActivityIndicator size="large" style={styles.loader} /> : null}
+      {isLoading && <ActivityIndicator size="large" color="#2563eb" style={{ marginTop: 20 }} />}
+
+      {error ? <Text style={styles.errorText}>{error}</Text> : null}
 
       <FlatList
         data={recipes}
         keyExtractor={(item) => item.idMeal}
         renderItem={({ item }) => <RecipeCard meal={item} onSelect={setSelectedMeal} />}
-        ListEmptyComponent={listEmptyMessage ? <Text style={styles.emptyText}>{listEmptyMessage}</Text> : null}
         contentContainerStyle={styles.listContent}
-        refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={onRefresh} />}
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl refreshing={isRefreshing} onRefresh={onRefresh} />
+        }
       />
 
       <DetailsModal meal={selectedMeal} onClose={() => setSelectedMeal(null)} />
@@ -254,160 +209,85 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#f6f7fb',
-    paddingHorizontal: 16,
-    paddingTop: 12,
-  },
-  heading: {
-    fontSize: 30,
-    fontWeight: '700',
-    color: '#1e293b',
-  },
-  subheading: {
-    marginTop: 4,
-    marginBottom: 16,
-    fontSize: 14,
-    color: '#475569',
-  },
-  searchRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 10,
-  },
+  container: { flex: 1, backgroundColor: '#f8fafc' },
+  header: { paddingHorizontal: 20, paddingTop: 20, marginBottom: 15 },
+  heading: { fontSize: 28, fontWeight: '800', color: '#0f172a' },
+  subheading: { fontSize: 14, color: '#64748b', marginTop: 4 },
+  searchRow: { flexDirection: 'row', paddingHorizontal: 20, marginBottom: 10 },
   input: {
     flex: 1,
     backgroundColor: '#fff',
-    borderColor: '#cbd5e1',
+    borderRadius: 12,
+    padding: 12,
     borderWidth: 1,
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    marginRight: 10,
+    borderColor: '#e2e8f0',
+    fontSize: 16,
   },
   searchButton: {
     backgroundColor: '#2563eb',
-    borderRadius: 10,
-    paddingHorizontal: 18,
-    paddingVertical: 10,
+    borderRadius: 12,
+    paddingHorizontal: 20,
+    justifyContent: 'center',
+    marginLeft: 10,
   },
-  searchButtonText: {
-    color: '#fff',
-    fontWeight: '600',
-  },
-  actionsRow: {
-    flexDirection: 'row',
-    gap: 10,
-    marginBottom: 12,
-  },
-  secondaryButton: {
-    backgroundColor: '#e2e8f0',
-    borderRadius: 10,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-  },
-  secondaryButtonText: {
-    color: '#0f172a',
-    fontWeight: '600',
-  },
-  loader: {
-    marginVertical: 16,
-  },
-  listContent: {
-    paddingBottom: 12,
-    flexGrow: 1,
-  },
-  emptyText: {
-    color: '#64748b',
-    textAlign: 'center',
-    marginTop: 24,
-  },
-  card: {
+  searchButtonText: { color: '#fff', fontWeight: '700' },
+  randomButton: {
+    marginHorizontal: 20,
     backgroundColor: '#fff',
-    borderRadius: 14,
-    marginBottom: 12,
-    flexDirection: 'row',
-    overflow: 'hidden',
+    padding: 10,
+    borderRadius: 12,
     borderWidth: 1,
     borderColor: '#e2e8f0',
+    alignItems: 'center',
+    marginBottom: 15,
   },
-  thumbnail: {
-    width: 100,
-    height: 100,
-  },
-  cardTextContainer: {
-    flex: 1,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    justifyContent: 'center',
-  },
-  recipeTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#0f172a',
-    marginBottom: 6,
-  },
-  recipeMeta: {
-    fontSize: 13,
-    color: '#334155',
-  },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.45)',
-    justifyContent: 'flex-end',
-  },
-  detailsContainer: {
-    maxHeight: '88%',
+  randomButtonText: { fontWeight: '600', color: '#475569' },
+  listContent: { paddingHorizontal: 20, paddingBottom: 20 },
+  card: {
     backgroundColor: '#fff',
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    padding: 16,
-    borderTopWidth: 1,
-    borderColor: '#e2e8f0',
+    borderRadius: 16,
+    marginBottom: 16,
+    flexDirection: 'row',
+    elevation: 2,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
   },
-  detailsImage: {
-    width: '100%',
-    height: 180,
-    borderRadius: 12,
-    marginBottom: 12,
-  },
-  detailsHeading: {
-    fontSize: 20,
-    fontWeight: '700',
-    color: '#0f172a',
-    marginBottom: 8,
-  },
-  detailsSubheading: {
-    fontSize: 15,
-    fontWeight: '700',
+  thumbnail: { width: 110, height: 110, borderTopLeftRadius: 16, borderBottomLeftRadius: 16 },
+  cardTextContainer: { flex: 1, padding: 12, justifyContent: 'center' },
+  recipeTitle: { fontSize: 17, fontWeight: '700', color: '#1e293b' },
+  recipeMeta: { fontSize: 13, color: '#64748b', marginTop: 2 },
+  categoryBadge: {
+    backgroundColor: '#eff6ff',
+    alignSelf: 'flex-start',
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 6,
     marginTop: 8,
-    marginBottom: 4,
-    color: '#1e293b',
   },
-  detailsText: {
-    fontSize: 13,
-    lineHeight: 19,
-    color: '#334155',
+  categoryText: { color: '#2563eb', fontSize: 11, fontWeight: '700' },
+  modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
+  detailsContainer: {
+    backgroundColor: '#fff',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    padding: 20,
+    maxHeight: '90%',
   },
-  videoLink: {
-    marginTop: 12,
-    marginBottom: 4,
+  detailsImage: { width: '100%', height: 220, borderRadius: 16, marginBottom: 15 },
+  detailsHeading: { fontSize: 22, fontWeight: '800', color: '#0f172a' },
+  detailsSubheading: { fontSize: 18, fontWeight: '700', marginTop: 20, marginBottom: 10, color: '#1e293b' },
+  detailsText: { fontSize: 15, lineHeight: 24, color: '#475569' },
+  videoButton: {
+    backgroundColor: '#ef4444',
+    padding: 15,
+    borderRadius: 12,
+    alignItems: 'center',
+    marginTop: 25,
   },
-  videoLinkText: {
-    color: '#2563eb',
-    fontWeight: '600',
-  },
-  closeButton: {
-    marginTop: 14,
-    alignSelf: 'flex-end',
-    backgroundColor: '#e2e8f0',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 8,
-  },
-  closeButtonText: {
-    color: '#0f172a',
-    fontWeight: '600',
-  },
+  videoButtonText: { color: '#fff', fontWeight: '700', fontSize: 16 },
+  closeButton: { marginTop: 15, alignItems: 'center', padding: 10 },
+  closeButtonText: { color: '#64748b', fontWeight: '600' },
+  errorText: { color: '#ef4444', textAlign: 'center', marginVertical: 10, fontWeight: '600' },
 });
